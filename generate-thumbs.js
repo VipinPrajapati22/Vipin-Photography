@@ -11,6 +11,7 @@
 const sharp = require('sharp');
 const path  = require('path');
 const fs    = require('fs');
+const { getGalleryImages, getImageSlug } = require('./gallery-data');
 
 const ASSETS_DIR = path.join(__dirname, 'public', 'assets');
 const GALLERIES  = ['hero', 'home', 'landscape', 'woodland', 'nature-macro', 'other-projects'];
@@ -21,11 +22,6 @@ const IGNORED_FILES = new Set(['wetland.jpg']);
 const THUMB_WIDTH   = 900;
 const THUMB_QUALITY = 82;
 const PLACEHOLDER_W = 20;
-
-function getImageSlug(folder, index) {
-  const pad = String(index + 1).padStart(2, '0');
-  return `${folder}-${pad}`;
-}
 
 async function processGallery(galleryName) {
   const dir = path.join(ASSETS_DIR, galleryName);
@@ -55,12 +51,16 @@ async function processGallery(galleryName) {
     })
     .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
 
-  console.log(`\n  📂 ${galleryName} — ${files.length} images`);
+  // Generate assets only for the same deduplicated file list used by the API.
+  const galleryItems = await getGalleryImages(galleryName);
+  const visibleFiles = new Set((galleryItems || []).map(item => decodeURIComponent(item.src.split('/').pop())));
+  const filesToProcess = files.filter(file => visibleFiles.has(file));
 
-  for (let i = 0; i < files.length; i++) {
-    const file      = files[i];
+  console.log(`\n  📂 ${galleryName} — ${filesToProcess.length} images`);
+
+  for (const file of filesToProcess) {
     const src       = path.join(dir, file);
-    const slug      = getImageSlug(galleryName, i);
+    const slug      = getImageSlug(galleryName, file);
     const thumbPath = path.join(thumbDir, `${slug}.webp`);
     const phPath    = path.join(placeholderDir, `${slug}.b64`);
 
@@ -95,11 +95,33 @@ async function processGallery(galleryName) {
   }
 }
 
+async function updateStaticManifest() {
+  const targetGalleries = ['nature-macro', 'woodland', 'landscape', 'other-projects'];
+  const manifestData = {};
+
+  for (const g of targetGalleries) {
+    const images = await getGalleryImages(g);
+    manifestData[g] = (images || []).map(img => ({
+      src: img.src,
+      thumb: img.thumb,
+      placeholder: img.placeholder,
+      title: img.title,
+      alt: img.alt
+    }));
+  }
+
+  const manifestPath = path.join(ASSETS_DIR, 'gallery-static-data.js');
+  const fileContent = `window.__GALLERY_DATA__ = ${JSON.stringify(manifestData, null, 2)};\n`;
+  fs.writeFileSync(manifestPath, fileContent, 'utf8');
+  console.log(`\n📋 Updated static manifest: ${path.relative(__dirname, manifestPath)}`);
+}
+
 async function main() {
   console.log('🖼  Generating short-slug WebP thumbnails & blur placeholders…\n');
   for (const g of GALLERIES) {
     await processGallery(g);
   }
+  await updateStaticManifest();
   console.log('\n✅  Done.\n');
 }
 
@@ -107,4 +129,4 @@ if (require.main === module) {
   main().catch(err => { console.error(err); process.exit(1); });
 }
 
-module.exports = { getImageSlug };
+module.exports = { updateStaticManifest };

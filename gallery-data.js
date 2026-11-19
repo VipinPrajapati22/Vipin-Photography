@@ -1,6 +1,7 @@
 const fs = require("node:fs/promises");
 const fsSync = require("node:fs");
 const path = require("node:path");
+const crypto = require("node:crypto");
 
 const PUBLIC_DIR = path.join(__dirname, "public");
 const GALLERIES = {
@@ -123,6 +124,11 @@ const METADATA_MAP = {
     location: "Western Ghats, India",
     category: "Woodland"
   },
+  "foggy forest (1 of 1)": {
+    title: "Foggy Forest",
+    location: "India",
+    category: "Woodland"
+  },
 
   // ─── Other / Projects ───
   "city-at-dusk": {
@@ -170,34 +176,22 @@ function getMetadataForFile(fileName, folder) {
   };
 }
 
-function thumbSrc(folder, fileName, index) {
-  if (typeof index === "number") {
-    const slug = `${folder}-${String(index + 1).padStart(2, "0")}`;
-    const thumbFile = path.join(PUBLIC_DIR, "assets", folder, ".thumbs", `${slug}.webp`);
-    if (fsSync.existsSync(thumbFile)) {
-      return `/assets/${folder}/.thumbs/${slug}.webp`;
-    }
-  }
-  const base = path.parse(fileName).name;
-  const thumbFile = path.join(PUBLIC_DIR, "assets", folder, ".thumbs", `${base}.webp`);
-  if (fsSync.existsSync(thumbFile)) {
-    return `/assets/${folder}/.thumbs/${encodeURIComponent(base)}.webp`;
-  }
-  return `/assets/${folder}/${encodeURIComponent(fileName)}`;
+function getImageSlug(folder, fileName) {
+  const key = `${folder}/${path.parse(fileName).name.normalize("NFC").toLowerCase()}`;
+  return `${folder}-${crypto.createHash("sha256").update(key).digest("hex").slice(0, 12)}`;
 }
 
-function readPlaceholder(folder, fileName, index) {
-  if (typeof index === "number") {
-    const slug = `${folder}-${String(index + 1).padStart(2, "0")}`;
-    const phFile = path.join(PUBLIC_DIR, "assets", folder, ".placeholders", `${slug}.b64`);
-    try {
-      return fsSync.readFileSync(phFile, "utf8").trim();
-    } catch {
-      // fallback
-    }
-  }
-  const base = path.parse(fileName).name;
-  const phFile = path.join(PUBLIC_DIR, "assets", folder, ".placeholders", `${base}.b64`);
+function thumbSrc(folder, fileName) {
+  const slug = getImageSlug(folder, fileName);
+  const thumbFile = path.join(PUBLIC_DIR, "assets", folder, ".thumbs", `${slug}.webp`);
+  return fsSync.existsSync(thumbFile)
+    ? `/assets/${folder}/.thumbs/${slug}.webp`
+    : `/assets/${folder}/${encodeURIComponent(fileName)}`;
+}
+
+function readPlaceholder(folder, fileName) {
+  const slug = getImageSlug(folder, fileName);
+  const phFile = path.join(PUBLIC_DIR, "assets", folder, ".placeholders", `${slug}.b64`);
   try {
     return fsSync.readFileSync(phFile, "utf8").trim();
   } catch {
@@ -209,8 +203,8 @@ function buildEntry(folder, fileName, index) {
   const meta = getMetadataForFile(fileName, folder);
   return {
     src: `/assets/${folder}/${encodeURIComponent(fileName)}`,
-    thumb: thumbSrc(folder, fileName, index),
-    placeholder: readPlaceholder(folder, fileName, index),
+    thumb: thumbSrc(folder, fileName),
+    placeholder: readPlaceholder(folder, fileName),
     alt: `${meta.title} by Macro Vipin Photography`,
     title: meta.title,
     location: meta.location,
@@ -221,11 +215,25 @@ function buildEntry(folder, fileName, index) {
 async function readImageFiles(dirPath) {
   try {
     const files = await fs.readdir(dirPath, { withFileTypes: true });
-    return files.filter(
+    const images = files.filter(
       f => f.isFile() &&
            IMAGE_EXTENSIONS.has(path.extname(f.name).toLowerCase()) &&
            !IGNORED_FILES.has(f.name.toLowerCase())
     );
+
+    // Converting an image often leaves the original beside its .webp copy.
+    // Treat matching basenames as one photo and prefer WebP for the gallery.
+    const extensionPriority = [".webp", ".avif", ".jpg", ".jpeg", ".png", ".tiff", ".tif"];
+    const byBaseName = new Map();
+    for (const file of images) {
+      const key = path.parse(file.name).name.normalize("NFC").toLowerCase();
+      const previous = byBaseName.get(key);
+      if (!previous || extensionPriority.indexOf(path.extname(file.name).toLowerCase()) <
+          extensionPriority.indexOf(path.extname(previous.name).toLowerCase())) {
+        byBaseName.set(key, file);
+      }
+    }
+    return [...byBaseName.values()];
   } catch {
     return [];
   }
@@ -275,4 +283,4 @@ async function getGalleryImages(galleryName) {
     .map((f, i) => buildEntry(folder, f.name, i));
 }
 
-module.exports = { PUBLIC_DIR, getGalleryImages };
+module.exports = { PUBLIC_DIR, getGalleryImages, getImageSlug };

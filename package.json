@@ -7,7 +7,7 @@
     "dev":    "node dev-server.js",
     "start":  "node dev-server.js",
     "thumbs": "node generate-thumbs.js",
-    "build":  "node -e \"console.log('Static site is ready for Vercel.')\""
+    "build":  "node generate-thumbs.js"
   },
   "engines": {
     "node": ">=20"

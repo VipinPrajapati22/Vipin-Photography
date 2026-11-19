@@ -3,7 +3,7 @@ const fsp  = require("node:fs/promises");
 const http = require("node:http");
 const path = require("node:path");
 const sharp = require("sharp");
-const { PUBLIC_DIR, getGalleryImages } = require("./gallery-data");
+const { PUBLIC_DIR, getGalleryImages, getImageSlug } = require("./gallery-data");
 
 const port = Number(process.env.PORT) || 8000;
 
@@ -38,11 +38,11 @@ async function generateThumb(galleryFolder, fileName) {
   if (!WATCH_EXTS.has(ext)) return;
 
   const src          = path.join(ASSETS_DIR, galleryFolder, fileName);
-  const base         = path.parse(fileName).name;
+  const slug         = getImageSlug(galleryFolder, fileName);
   const thumbDir     = path.join(ASSETS_DIR, galleryFolder, ".thumbs");
   const phDir        = path.join(ASSETS_DIR, galleryFolder, ".placeholders");
-  const thumbPath    = path.join(thumbDir, `${base}.webp`);
-  const phPath       = path.join(phDir,    `${base}.b64`);
+  const thumbPath    = path.join(thumbDir, `${slug}.webp`);
+  const phPath       = path.join(phDir,    `${slug}.b64`);
 
   // Wait until the file is fully written (copy in progress guard)
   await new Promise(r => setTimeout(r, 800));
